@@ -1,0 +1,7 @@
+# Copy to family.txt (which is never committed) and fill in.
+parent,   parent-one@example.com
+parent,   parent-two@example.com
+borrower, Alex, alex@example.com, 2028-SP
+borrower, Sam,  sam@example.com,  2029-SP
+site_url, https://example.github.io/school-loans/
+sender,   loans@example.com

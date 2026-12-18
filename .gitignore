@@ -1,0 +1,10 @@
+# The family's names and email addresses must never reach a public remote.
+# The published page carries no data: everything comes from Supabase at
+# runtime, behind sign-in.
+supabase/family.txt
+supabase/03_seed.sql
+
+node_modules/
+.DS_Store
+__pycache__/
+.claude/
