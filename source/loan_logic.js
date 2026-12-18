@@ -21,6 +21,22 @@ const termFromRank = r => `${Math.floor(r / 2)}-${r % 2 ? 'FA' : 'SP'}`;
 const termLabel = t => (t.endsWith('FA') ? 'Fall ' : 'Spring ') + t.slice(0, 4);
 function currentTerm(today = todayISO()){ return `${today.slice(0, 4)}-${Number(today.slice(5, 7)) <= 6 ? 'SP' : 'FA'}`; }
 function termsFor(b){ const g = termRank(b.grad_term); return Array.from({length: 8}, (_, i) => termFromRank(g - 7 + i)); } // four school years
+/* Semesters a borrower can still ask for: this one through graduation. A
+   semester that has ended is closed to new requests (a parent can still
+   record money that was given for it). */
+function requestableTerms(b, today = todayISO()){
+  const now = termRank(currentTerm(today));
+  return termsFor(b).filter(t => termRank(t) >= now);
+}
+/* Semesters worth showing: the ones still open, plus any past one that has
+   money recorded or requested against it. Empty past semesters are left out. */
+function visibleTerms(b, txns, today = todayISO()){
+  const now = termRank(currentTerm(today));
+  const used = new Set(txns.filter(t => t.borrower_id === b.id && t.kind === 'draw' && isLive(t) && t.term).map(t => t.term));
+  const all = new Set([...termsFor(b), ...used]);
+  return [...all].filter(t => termRank(t) >= now ? termRank(t) <= termRank(b.grad_term) || used.has(t) : used.has(t))
+                 .sort((x, y) => termRank(x) - termRank(y));
+}
 
 /* Entries that count toward limits and schedules: approved, or still waiting. */
 const isLive = t => t.status === 'approved' || t.status === 'pending';
@@ -137,5 +153,6 @@ function planSchedule(b, plan, txns, today = todayISO()){
 
 if (typeof module !== 'undefined') module.exports = {
   round2, parseMoney, localISO, todayISO, termRank, termFromRank, termLabel, currentTerm, termsFor,
+  requestableTerms, visibleTerms,
   termUse, capError, computeLoan, addMonths, planSchedule, isLive,
 };

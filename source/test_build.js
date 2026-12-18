@@ -15,6 +15,7 @@ const app = html.split('<script id="appscript">')[1].split('</script>')[0];
 try { new vm.Script(app); } catch (e) { ok('app script parses: ' + e.message, false); }
 ok('money fields are not number boxes', !/type="number"/.test(app));
 ok('sign-in cannot create accounts', /shouldCreateUser:\s*false/.test(app));
+ok('the semester cards use the filtered list', /visibleTerms\(b, state\.txns\)/.test(app));
 ok('parents cannot delete from the page', !/data-act="delete"/.test(app));
 for (const src of ['loan_logic.js', 'app.js'])
   ok(src + ' is what was built', html.includes(fs.readFileSync(path.join(__dirname, src), 'utf8')));

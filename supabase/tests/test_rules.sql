@@ -6,8 +6,8 @@ set client_min_messages = warning;
 
 insert into loans.parents values ('mom@example.com'), ('dad@example.com');
 insert into loans.borrowers (id, name, email, grad_term) values
-  ('00000000-0000-0000-0000-00000000000a', 'Alex', 'alex@example.com', '2028-SP'),
-  ('00000000-0000-0000-0000-00000000000b', 'Sam',  'sam@example.com',  '2029-SP');
+  ('00000000-0000-0000-0000-00000000000a', 'Alex', 'alex@example.com', '2099-SP'),
+  ('00000000-0000-0000-0000-00000000000b', 'Sam',  'sam@example.com',  '2099-SP');
 insert into loans.email_settings (id, site_url, sender_email) values (1, 'https://example.test/loans/', 'mom@example.com');
 
 create schema t;
@@ -60,7 +60,7 @@ call t.as_user('stranger@example.com');
 select t.check_eq('stranger sees no borrowers', 'select count(*) from loans.borrowers', '0');
 select t.check_eq('stranger sees no parents', 'select count(*) from loans.parents', '0');
 select t.check_fails('stranger cannot add an entry',
-  $$insert into loans.transactions (borrower_id, kind, amount, term) values ('00000000-0000-0000-0000-00000000000a','draw',10,'2027-SP')$$, 'row-level security');
+  $$insert into loans.transactions (borrower_id, kind, amount, term) values ('00000000-0000-0000-0000-00000000000a','draw',10,loans.current_term())$$, 'row-level security');
 reset role;
 
 -- ---------------------------------------------------------------- Alex (a borrower)
@@ -68,22 +68,24 @@ call t.as_user('alex@example.com');
 select t.check_eq('Alex sees only Alex', 'select string_agg(name, '','') from loans.borrowers', 'Alex');
 select t.check_eq('Alex cannot see who the parents are', 'select count(*) from loans.parents', '0');
 select t.check_eq('Alex requests money', $$with i as (insert into loans.transactions (borrower_id, kind, amount, term, note, status)
-  values ('00000000-0000-0000-0000-00000000000a','draw',3000,'2027-SP','tuition','pending') returning status, created_by) select status || ' by ' || created_by from i$$, 'pending by alex@example.com');
+  values ('00000000-0000-0000-0000-00000000000a','draw',3000,loans.current_term(),'tuition','pending') returning status, created_by) select status || ' by ' || created_by from i$$, 'pending by alex@example.com');
 select t.check_eq('Alex inserting an entry as "approved" still lands as pending', $$with i as (insert into loans.transactions (borrower_id, kind, amount, term, status, reviewed_by)
-  values ('00000000-0000-0000-0000-00000000000a','draw',10,'2027-SP','approved','mom@example.com') returning status || '/' || coalesce(reviewed_by, 'nobody') as r) select r from i$$, 'pending/nobody');
+  values ('00000000-0000-0000-0000-00000000000a','draw',10,loans.current_term(),'approved','mom@example.com') returning status || '/' || coalesce(reviewed_by, 'nobody') as r) select r from i$$, 'pending/nobody');
 select t.check_eq('Alex withdraws it', $$with d as (delete from loans.transactions where amount = 10 returning 1) select count(*) from d$$, '1');
 select t.check_fails('Alex cannot lower their own balance',
   $$insert into loans.transactions (borrower_id, kind, amount, status) values ('00000000-0000-0000-0000-00000000000a','adjustment',500,'pending')$$, 'row-level security|only parents');
 select t.check_fails('Alex cannot request for Sam',
-  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000b','draw',10,'2027-SP','pending')$$, 'row-level security');
+  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000b','draw',10,loans.current_term(),'pending')$$, 'row-level security');
 select t.check_fails('Alex cannot go over the semester limit (pending counts)',
-  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',2000.01,'2027-SP','pending')$$, 'over the \$5000.00 limit');
+  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',2000.01,loans.current_term(),'pending')$$, 'over the \$5000.00 limit');
 select t.check_eq('Alex can use exactly what is left', $$with i as (insert into loans.transactions (borrower_id, kind, amount, term, status)
-  values ('00000000-0000-0000-0000-00000000000a','draw',2000,'2027-SP','pending') returning 1) select count(*) from i$$, '1');
+  values ('00000000-0000-0000-0000-00000000000a','draw',2000,loans.current_term(),'pending') returning 1) select count(*) from i$$, '1');
 select t.check_fails('Alex cannot borrow for summer',
   $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',10,'2027-SU','pending')$$, 'Fall or Spring');
 select t.check_fails('Alex cannot borrow after graduation',
-  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',10,'2028-FA','pending')$$, 'after graduation');
+  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',10,'2099-FA','pending')$$, 'after graduation');
+select t.check_fails('Alex cannot request for a semester that has ended',
+  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',10,'2020-SP','pending')$$, 'already ended');
 select t.check_fails('Alex cannot post-date an entry',
   $$insert into loans.transactions (borrower_id, kind, amount, txn_date, status) values ('00000000-0000-0000-0000-00000000000a','payment',10,current_date + 30,'pending')$$, 'future');
 select t.check_fails('Alex cannot approve (update changes nothing)',
@@ -117,9 +119,11 @@ select t.check_eq('Mom sees Alex''s two requests', 'select count(*) from loans.t
 select t.check_eq('Mom approves the first', $$with u as (update loans.transactions set status = 'approved' where amount = 3000 returning reviewed_by) select reviewed_by from u$$, 'mom@example.com');
 select t.check_eq('Mom rejects the second', $$with u as (update loans.transactions set status = 'rejected' where amount = 2000 returning 1) select count(*) from u$$, '1');
 select t.check_eq('Mom records money given, approved at once', $$with i as (insert into loans.transactions (borrower_id, kind, amount, term, txn_date, status)
-  values ('00000000-0000-0000-0000-00000000000a','draw',2000,'2027-SP','2027-01-05'::date - 400,'approved') returning status) select status from i$$, 'approved');
+  values ('00000000-0000-0000-0000-00000000000a','draw',2000,loans.current_term(),'2027-01-05'::date - 400,'approved') returning status) select status from i$$, 'approved');
+select t.check_eq('Mom can record money for a semester that has ended', $$with i as (insert into loans.transactions (borrower_id, kind, amount, term, txn_date, status)
+  values ('00000000-0000-0000-0000-00000000000a','draw',1200,'2020-SP','2020-02-01','approved') returning status) select status from i$$, 'approved');
 select t.check_fails('Even a parent cannot exceed the limit',
-  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',1,'2027-SP','approved')$$, 'over the');
+  $$insert into loans.transactions (borrower_id, kind, amount, term, status) values ('00000000-0000-0000-0000-00000000000a','draw',1,loans.current_term(),'approved')$$, 'over the');
 select t.check_fails('A rejected request cannot be revived past the limit',
   $$update loans.transactions set status = 'approved' where status = 'rejected'$$, 'over the');
 select t.check_eq('Mom lowers the balance', $$with i as (insert into loans.transactions (borrower_id, kind, amount, note, status)
@@ -129,7 +133,7 @@ select t.check_fails('Mom cannot rewrite an amount from the page', 'update loans
 select t.check_eq('Mom removes (voids) the $2,000 entry', $$with u as (update loans.transactions set status = 'voided' where amount = 2000 and status = 'approved' returning 1) select count(*) from u$$, '1');
 select t.check_eq('The removed entry is still on file', $$select count(*) from loans.transactions where status = 'voided'$$, '1');
 select t.check_eq('Removing it frees the semester room', $$with i as (insert into loans.transactions (borrower_id, kind, amount, term, status)
-  values ('00000000-0000-0000-0000-00000000000a','draw',2000,'2027-SP','approved') returning 1) select count(*) from i$$, '1');
+  values ('00000000-0000-0000-0000-00000000000a','draw',2000,loans.current_term(),'approved') returning 1) select count(*) from i$$, '1');
 select t.check_eq('Mom can read the change history', 'select (count(*) >= 9)::text from loans.transactions_history', 'true');
 select t.check_eq('History kept Sam''s cancelled payment', $$select count(*) from loans.transactions_history where op = 'DELETE'$$, '2');
 select t.check_fails('Mom cannot read email settings from the page', 'select * from loans.email_settings', 'permission denied');
@@ -149,7 +153,7 @@ select t.check_eq('emails carry the stored key and sender', $$select count(*) fr
 -- ---------------------------------------------------------------- running the files twice keeps the data
 \i 01_loans_schema.sql
 \i 02_email_alerts.sql
-select t.check_eq('re-running setup keeps the data', 'select count(*) from loans.transactions', '5');
+select t.check_eq('re-running setup keeps the data', 'select count(*) from loans.transactions', '6');
 call t.as_user('alex@example.com');
 select t.check_eq('...and Alex still sees only their own', 'select count(distinct borrower_id) from loans.transactions', '1');
 reset role;

@@ -91,6 +91,7 @@ function makeDemoApi(){
     async addTxn(p){
       if (!isParent()) { if (!['draw','payment'].includes(p.kind)) throw new Error('Only parents can lower a balance'); p.status='pending'; }
       const b = borrowers.find(x => x.id===p.borrower_id);
+      if (p.kind==='draw' && !isParent() && termRank(p.term) < termRank(currentTerm())) throw new Error('That semester has already ended');
       if (p.kind==='draw') { const e = capError(b, txns, p.term, p.amount, null, fmtMoney); if (e) throw new Error(e); }
       txns.push({...p, id:'t'+(n++), created_by:viewer, created_at:new Date().toISOString()});
     },
@@ -220,7 +221,7 @@ function loanView(b){
        <button data-act="form" data-kind="payment" data-id="${b.id}">Report a payment</button>`;
 
   const cur = currentTerm();
-  const terms = termsFor(b).map(t => {
+  const terms = visibleTerms(b, state.txns).map(t => {
     const u = termUse(b, state.txns, t), cap = Number(b.semester_cap);
     const wa = Math.min(100, u.approved/cap*100), wp = Math.min(100-wa, u.pending/cap*100);
     return `<div class="term ${t===cur?'current':''}">
@@ -269,7 +270,7 @@ function loanView(b){
     ${planCard(b)}
     <div class="card">
       <h2>Per-semester limit: ${fmtMoney(b.semester_cap)} (Fall &amp; Spring)</h2>
-      <div class="terms">${terms}</div>
+      <div class="terms">${terms || '<p class="empty">No semesters to show. Borrowing ended at graduation.</p>'}</div>
     </div>
     <div class="card">
       <h2>History</h2>
@@ -372,7 +373,10 @@ function openForm(kind, borrowerId, prefill = {}){
   const today = todayISO();
   let title, hint, fields;
   if (kind==='draw') {
-    const terms = termsFor(b);
+    // A parent can record money for any of the four school years, including
+    // ones that have ended; a borrower can only ask for this semester onward.
+    const terms = parent ? termsFor(b) : requestableTerms(b);
+    if (!terms.length) { toast('Borrowing ended at graduation.'); return; }
     const def = terms.includes(currentTerm()) ? currentTerm() : terms.find(t => termRank(t) > termRank(currentTerm())) || terms[terms.length-1];
     const opts = terms.map(t => { const u = termUse(b, state.txns, t);
       return `<option value="${t}" ${u.left<=0?'disabled':''} ${t===def?'selected':''}>${termLabel(t)}: ${fmtMoney(Math.max(u.left,0))} left</option>`; }).join('');

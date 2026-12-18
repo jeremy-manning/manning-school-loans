@@ -10,7 +10,7 @@
 --   * Borrowers can only request money or report a payment, and those always
 --     start as "pending" until a parent approves them.
 --   * Money requests must be for a Fall or Spring semester, no later than
---     graduation, and a semester's requests (pending + approved) cannot go
+--     graduation and (for borrowers) not one that has already ended, and a semester's requests (pending + approved) cannot go
 --     over that borrower's limit.
 --   * Nothing is ever silently erased: parents "void" an entry instead of
 --     deleting it, and every change is copied to loans.transactions_history.
@@ -120,6 +120,12 @@ returns int language sql immutable set search_path = loans, pg_temp as $$
   select split_part(t, '-', 1)::int * 2 + case when split_part(t, '-', 2) = 'FA' then 1 else 0 end
 $$;
 
+-- The semester we are in now: January to June is Spring, July to December Fall.
+create or replace function loans.current_term()
+returns text language sql stable set search_path = loans, pg_temp as $$
+  select to_char(current_date, 'YYYY') || case when extract(month from current_date) <= 6 then '-SP' else '-FA' end
+$$;
+
 
 -- 3. RULES ENFORCED BY THE DATABASE -------------------------------------------
 
@@ -171,6 +177,12 @@ begin
     end if;
     if loans.term_rank(new.term) > loans.term_rank(b.grad_term) then
       raise exception 'That semester is after graduation';
+    end if;
+    -- A borrower can only ask for this semester onward. A parent can still
+    -- record money that was given for a semester that has ended.
+    if tg_op = 'INSERT' and not parent
+       and loans.term_rank(new.term) < loans.term_rank(loans.current_term()) then
+      raise exception 'That semester has already ended';
     end if;
     if counts then
       select coalesce(sum(amount), 0) into used
@@ -247,8 +259,8 @@ grant select, insert, delete on loans.transactions to authenticated;
 grant update (status) on loans.transactions to authenticated;
 grant select, insert, update, delete on loans.payment_plans to authenticated;
 
-grant execute on function loans.current_email(), loans.is_parent(),
-                          loans.my_borrower_ids(), loans.term_rank(text) to authenticated;
+grant execute on function loans.current_email(), loans.is_parent(), loans.my_borrower_ids(),
+                          loans.term_rank(text), loans.current_term() to authenticated;
 
 
 -- 5. ROW LEVEL SECURITY (who can see what) --------------------------------------

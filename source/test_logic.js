@@ -24,6 +24,18 @@ eq('spring', L.currentTerm('2027-06-30'), '2027-SP');
 eq('fall', L.currentTerm('2027-07-01'), '2027-FA');
 eq('four school years', L.termsFor(b), ['2024-FA','2025-SP','2025-FA','2026-SP','2026-FA','2027-SP','2027-FA','2028-SP']);
 
+// ---- which semesters are offered and shown (graduating Spring 2028; "today" is Dec 2026)
+eq('a borrower can ask for this semester onward', L.requestableTerms(b, '2026-12-18'), ['2026-FA','2027-SP','2027-FA','2028-SP']);
+eq('nothing to ask for after graduation', L.requestableTerms(b, '2028-07-01'), []);
+eq('empty past semesters are hidden', L.visibleTerms(b, [], '2026-12-18'), ['2026-FA','2027-SP','2027-FA','2028-SP']);
+const pastData = [{id:'p1', borrower_id:'k', kind:'draw', amount:4000, term:'2025-SP', status:'approved', txn_date:'2025-01-08'},
+                  {id:'p2', borrower_id:'k', kind:'draw', amount:900, term:'2025-FA', status:'rejected', txn_date:'2025-08-20'},
+                  {id:'p3', borrower_id:'k', kind:'draw', amount:700, term:'2024-FA', status:'voided', txn_date:'2024-08-20'},
+                  {id:'p4', borrower_id:'other', kind:'draw', amount:500, term:'2026-SP', status:'approved', txn_date:'2026-01-08'}];
+eq('a past semester with money against it is shown', L.visibleTerms(b, pastData, '2026-12-18'), ['2025-SP','2026-FA','2027-SP','2027-FA','2028-SP']);
+eq('after graduation only semesters with loans remain', L.visibleTerms(b, pastData, '2028-07-01'), ['2025-SP']);
+eq('after graduation with no loans, nothing is shown', L.visibleTerms(b, [], '2028-07-01'), []);
+
 // ---- semester limit
 const draws = [t('draw',3000,'2026-08-18','approved',{term:'2026-FA'}), t('draw',1500,'2026-12-10','pending',{term:'2026-FA'}),
                t('draw',900,'2026-09-01','rejected',{term:'2026-FA'}), t('draw',700,'2026-09-02','voided',{term:'2026-FA'})];

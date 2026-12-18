@@ -12,8 +12,11 @@ and what they pay back.
 - **Parents** see everyone, approve or reject requests, record money given or
   payments received, lower a balance, and remove an entry made by mistake.
 - **Each kid** signs in with their own email and sees only their own loan. They
-  can request money (up to the limit for each Fall or Spring semester, none
-  after graduation) and report payments. Both wait for a parent's approval.
+  can request money for the current semester onward (up to the limit for each
+  Fall or Spring semester, none after graduation) and report payments. Both
+  wait for a parent's approval. A parent can still record money that was given
+  for a semester that has ended.
+- **Past semesters** are shown only if money was recorded against them.
 - **No interest** and no minimum payment.
 - **Payment plans:** a set amount each month, or paid off over a set number of
   months. The schedule follows the live balance. A missed payment stays marked
